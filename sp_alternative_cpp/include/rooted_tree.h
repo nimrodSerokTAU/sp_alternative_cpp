@@ -28,7 +28,10 @@ public:
 
     RootedTree(const UnrootedTree& unrooted, RootingPoint rp);
 
-    void calc_clustal_w(std::vector<Node*> raw_nodes);
+    // After re-rooting, nodes whose orientation flipped keep their old keys; recompute them bottom-up.
+    void refresh_keys(Node* node);
+    // ClustalW: each branch length is shared equally among the leaves below it.
+    void calc_clustal_w(Node* node, double parent_w);
     void calc_seq_w();
 
     string get_newick(Node* node) const;
@@ -42,10 +45,6 @@ public:
 // Helper free functions
 RootingPoint calc_mid_point(const UnrootedTree& unrooted);
 std::vector<RootingPoint> calc_min_differential_sum(const UnrootedTree& unrooted);
-void recalc_tree_down(Node* node, Node* father, int broke_id,
-                       std::vector<std::tuple<Node*, Node*, int>>& nodes_to_recalc,
-                       std::vector<Node*>& all_nodes);
-void fill_nodes_w(Node* node, std::deque<Node*>& nodes_to_recalc, std::vector<Node*>& all_nodes);
 double sum_bl_up_to_node_id(Node* origin, int dest_id, const std::vector<Node*>& all_nodes);
 RootingPoint calc_potential_root_on_branch(double bl, double w_to_orig, double w_to_dest,
                                             double delta, int origin, int dest, double min_bl);

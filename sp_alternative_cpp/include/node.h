@@ -22,8 +22,6 @@ public:
     double bl_sum_on_differentiator;
     double bl_sum_on_non_differentiator;
     int rank_from_root;
-    std::vector<double> w_from_root;
-    double weight;
 
     Node(int node_id, const std::set<std::string>& keys, const std::vector<int>& children_ids,
          double children_bl_sum, double branch_length = 0.0);
@@ -43,7 +41,5 @@ public:
     std::vector<AdjEntry> get_adj(std::vector<Node*>all_nodes) const;
     void update_children_only(const std::vector<int>& children_list);
     void set_rank_from_root(int rank);
-    void set_w_from_root(const std::vector<double>& w_list);
     void update_data_from_children(std::vector<Node*>all_nodes);
-    void set_weight_from_root();
 };

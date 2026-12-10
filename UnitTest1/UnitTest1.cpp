@@ -11,6 +11,7 @@
 #include "../sp_alternative_cpp/include/neighbor_joining.h"
 #include "pch.h"                  
 #include <memory>
+#include <map>
 #include <set>
 #include <vector>
 #include <algorithm>
@@ -1176,30 +1177,85 @@ namespace spalternativeUnitTests
 			msa_ptr->add_sequence(string{"TTATGC"}, "e");
 			auto w_sop_ptr = make_unique<WSopStats>(msa_ptr->dataset_name, msa_ptr->get_taxa_num(), msa_ptr->get_msa_len());
 			std::pair<std::vector<double>, std::vector<double>> seq_weights = w_sop_ptr->compute_seq_w_henikoff_vars(msa_ptr->sequences);
-			vector<double> seq_weights_no_gap_expected = {
-				0.15454545454545454,
-				0.22272727272727275,
-				0.10909090909090909,
-				0.24545454545454548,
-				0.2681818181818182,
-			};
+			// raw sums of 1/(r*s) over the columns, normalized to sum to 1
 			vector<double> seq_weights_with_gap_expected = {
-				0.15714285714285717,
-				0.21071428571428572,
-				0.15714285714285717,
-				0.2642857142857143,
-				0.21071428571428572,
+				0.95 / 6, 1.325 / 6, 0.95 / 6, 1.45 / 6, 1.325 / 6
 			};
-				
+			// without gaps: each raw sum is divided by the sequence's residue count, then normalized
+			vector<double> seq_weights_no_gap_expected = {
+				0.95 / 5 / 1.1825, 1.325 / 5 / 1.1825, 0.7 / 4 / 1.1825, 1.45 / 5 / 1.1825, 1.575 / 6 / 1.1825
+			};
+
 			for (size_t i = 0; i < seq_weights_with_gap_expected.size(); ++i)
 			{
-				Assert::AreEqual(seq_weights.first[i], seq_weights_with_gap_expected[i]);
+				Assert::AreEqual(seq_weights_with_gap_expected[i], seq_weights.first[i], 1e-12);
 			}
 
 			for (size_t i = 0; i < seq_weights_no_gap_expected.size(); ++i)
 			{
-				Assert::AreEqual(seq_weights.second[i], seq_weights_no_gap_expected[i]);
+				Assert::AreEqual(seq_weights_no_gap_expected[i], seq_weights.second[i], 1e-12);
 			}
+		}
+
+		TEST_METHOD(henikoff_no_gaps)
+		{
+			vector<string> seqs = { "GYVGS", "GFDGF", "GYDGF", "GYQGG" };
+			WSopStats w_sop("test", static_cast<int>(seqs.size()), static_cast<int>(seqs[0].size()));
+			auto [with_gap, no_gap] = w_sop.compute_seq_w_henikoff_vars(seqs);
+			vector<double> expected = { 4.0 / 15, 4.0 / 15, 3.0 / 15, 4.0 / 15 };
+			for (size_t i = 0; i < expected.size(); ++i)
+			{
+				Assert::AreEqual(expected[i], with_gap[i], 1e-12);
+				Assert::AreEqual(expected[i], no_gap[i], 1e-12);
+			}
+		}
+
+		TEST_METHOD(henikoff_with_gaps)
+		{
+			vector<string> seqs = { "GYVG-", "-FDG-", "-YDGF", "-YQGG" };
+			WSopStats w_sop("test", static_cast<int>(seqs.size()), static_cast<int>(seqs[0].size()));
+			auto [with_gap, no_gap] = w_sop.compute_seq_w_henikoff_vars(seqs);
+			vector<double> expected_with_gap = { 17.0 / 60, 15.0 / 60, 13.0 / 60, 15.0 / 60 };
+			vector<double> raw_no_gap = { 7.0 / 16, 11.0 / 36, 13.0 / 48, 5.0 / 16 };  // (sum of 1/(r*s)) / residues count
+			double raw_no_gap_sum = std::accumulate(raw_no_gap.begin(), raw_no_gap.end(), 0.0);
+			for (size_t i = 0; i < seqs.size(); ++i)
+			{
+				Assert::AreEqual(expected_with_gap[i], with_gap[i], 1e-12);
+				Assert::AreEqual(raw_no_gap[i] / raw_no_gap_sum, no_gap[i], 1e-12);
+			}
+		}
+
+		TEST_METHOD(henikoff_with_gap_matches_hh94)
+		{
+			// Reference: HH94weights from the de Maio code, where the gap counts as a character.
+			vector<string> seqs = { "AT-CGC-GGT", "ACATG-T-GA", "AT-CG--GGT", "ATC-GA-GGA", "TTATGCTGGA" };
+			vector<double> hh94(seqs.size(), 0.0);
+			for (size_t k = 0; k < seqs[0].size(); ++k)
+			{
+				std::map<char, int> counts;
+				for (const auto& s : seqs) counts[s[k]]++;
+				for (size_t i = 0; i < seqs.size(); ++i)
+				{
+					hh94[i] += 1.0 / (counts.size() * counts[seqs[i][k]]);
+				}
+			}
+			double hh94_sum = std::accumulate(hh94.begin(), hh94.end(), 0.0);
+			WSopStats w_sop("test", static_cast<int>(seqs.size()), static_cast<int>(seqs[0].size()));
+			auto [with_gap, no_gap] = w_sop.compute_seq_w_henikoff_vars(seqs);
+			for (size_t i = 0; i < seqs.size(); ++i)
+			{
+				Assert::AreEqual(hh94[i] / hh94_sum, with_gap[i], 1e-12);
+			}
+		}
+
+		TEST_METHOD(henikoff_all_gap_sequence)
+		{
+			vector<string> seqs = { "ACD", "---", "ACE" };
+			WSopStats w_sop("test", static_cast<int>(seqs.size()), static_cast<int>(seqs[0].size()));
+			auto [with_gap, no_gap] = w_sop.compute_seq_w_henikoff_vars(seqs);
+			Assert::AreEqual(0.0, no_gap[1]);
+			Assert::AreEqual(1.0, std::accumulate(no_gap.begin(), no_gap.end(), 0.0), 1e-12);
+			Assert::AreEqual(1.0, std::accumulate(with_gap.begin(), with_gap.end(), 0.0), 1e-12);
 		}
 
 		TEST_METHOD(henikoff_with_gaps_value)
@@ -1219,7 +1275,7 @@ namespace spalternativeUnitTests
 			SPScore sp(evoModel1, blosum62Path);
 			w_sop_ptr->calc_w_sp(msa_ptr->sequences, sp);
 			double henikoff_with_gaps = w_sop_ptr->sp_HENIKOFF_with_gaps;
-			double expected_value = -1.682110969387752;
+			double expected_value = -1.594921875;
 			Assert::IsTrue(abs(henikoff_with_gaps - expected_value) < 1e-10);
 		}
 
@@ -1243,8 +1299,26 @@ namespace spalternativeUnitTests
 			SPScore sp(evoModel1, blosum62Path);
 			w_sop_ptr->calc_w_sp(msa_ptr->sequences, sp);
 			double sp_clustul_mid_root = w_sop_ptr->sp_CLUSTAL_WEIGHTS_mid_root;
-			double expected_value = -1.5516;
+			double expected_value = -1.4988;
 			Assert::IsTrue(abs(sp_clustul_mid_root - expected_value) < 1e-4);
+		}
+
+		TEST_METHOD(clustal_w_unbalanced_tree)
+		{
+			// Each branch length is divided by the number of leaves below it (ClustalW).
+			UnrootedTree ut("((a:0.1,b:0.2):0.3,(c:0.4,(d:0.05,(e:0.6,f:0.2):0.1):0.2):0.5,g:0.9);");
+			RootedTree rt(ut, get_rooting_point(RootingMethods::LONGEST_PATH_MID, ut));
+			rt.calc_seq_w();
+			std::map<string, double> expected = {
+				{"a", 0.1 + 0.3 / 2 + 0.25 / 3}, {"b", 0.2 + 0.3 / 2 + 0.25 / 3}, {"g", 0.9 + 0.25 / 3},
+				{"c", 0.4 + 0.25 / 4}, {"d", 0.05 + 0.2 / 3 + 0.25 / 4},
+				{"e", 0.6 + 0.1 / 2 + 0.2 / 3 + 0.25 / 4}, {"f", 0.2 + 0.1 / 2 + 0.2 / 3 + 0.25 / 4}
+			};
+			Assert::AreEqual(expected.size(), rt.seq_weight_dict.size());
+			for (const auto& [name, w] : expected)
+			{
+				Assert::AreEqual(w, rt.seq_weight_dict[name], 1e-9);
+			}
 		}
 
 		TEST_METHOD(calc_dseq_from_file)
