@@ -17,9 +17,7 @@ Node::Node(int _id,
     children_bl_sum(_children_bl_sum),
 	bl_sum_on_differentiator(0),
 	bl_sum_on_non_differentiator(0),
-	rank_from_root(0),
-	w_from_root({}),
-    weight(0)
+	rank_from_root(0)
 {
 }
 
@@ -114,10 +112,6 @@ void Node::set_rank_from_root(int rank) {
     rank_from_root = rank;
 }
 
-void Node::set_w_from_root(const std::vector<double>& w_list) {
-    w_from_root = w_list;
-}
-
 void Node::update_data_from_children(std::vector<Node*>all_nodes) {
     if (!children_ids.empty()) {
         keys.clear();
@@ -128,17 +122,4 @@ void Node::update_data_from_children(std::vector<Node*>all_nodes) {
             children_bl_sum += child->children_bl_sum + child->branch_length;
         }
     }
-}
-
-void Node::set_weight_from_root() {
-    double w = 0;
-    std::set<std::string> ar = { "Acomys_russatus" };
-    if (keys == ar) {
-        int debug = 1;
-    }
-    std::vector<double> rev_w(w_from_root.rbegin(), w_from_root.rend());
-    for (size_t index = 0; index < rev_w.size(); index++) {
-        w += rev_w[index] / (index + 1);
-    }
-    weight = w;
 }

@@ -1,4 +1,5 @@
 #include "w_sop_stats.h"
+#include <algorithm>
 #include <numeric>
 #include <iostream>
 #include <chrono>
@@ -11,6 +12,11 @@ WSopStats::WSopStats(const std::string& code, int taxa_num, int msa_length)
       sp_HENIKOFF_with_gaps(-1), sp_HENIKOFF_without_gaps(-1),
       sp_CLUSTAL_WEIGHTS_mid_root(-1), sp_CLUSTAL_WEIGHTS_diff_sum(-1) {}
 
+// Henikoff & Henikoff (1994) position-based weights: each column adds 1 / (r * s) to a sequence,
+// where r is the number of distinct characters in the column and s is how many sequences share its character.
+// with_gap: the gap is treated as one more character.
+// no_gap: gap positions add nothing, r excludes the gap, and each sum is divided by the sequence's residue count.
+// Both vectors are normalized to sum to 1.
 std::pair<std::vector<double>, std::vector<double>> WSopStats::compute_seq_w_henikoff_vars(
     const std::vector<std::string>& sequences) const {
     std::vector<double> seq_weights_with_gap(taxa_num, 0.0);
@@ -22,25 +28,29 @@ std::pair<std::vector<double>, std::vector<double>> WSopStats::compute_seq_w_hen
             char ch = sequences[i][k];
             seq_dict[ch].push_back(i);
         }
+        const double chars_count_with_gap = static_cast<double>(seq_dict.size());
+        const double chars_count_without_gap = seq_dict.count('-') ? chars_count_with_gap - 1 : chars_count_with_gap;
         for (const auto& [cluster_key, indices] : seq_dict) {
             double w = 1.0 / indices.size();
             for (int seq_inx : indices) {
-                seq_weights_with_gap[seq_inx] += w;
+                seq_weights_with_gap[seq_inx] += w / chars_count_with_gap;
                 if (cluster_key != '-') {
-                    seq_weights_no_gap[seq_inx] += w;
+                    seq_weights_no_gap[seq_inx] += w / chars_count_without_gap;
                 }
             }
         }
     }
 
-    double sum_wg = std::accumulate(seq_weights_with_gap.begin(), seq_weights_with_gap.end(), 0.0);
-    double sum_ng = std::accumulate(seq_weights_no_gap.begin(), seq_weights_no_gap.end(), 0.0);
     for (int i = 0; i < taxa_num; i++) {
-        seq_weights_with_gap[i] /= sum_wg;
-        seq_weights_no_gap[i] /= sum_ng;
+        const auto residues_count = std::count_if(sequences[i].begin(), sequences[i].end(),
+                                                  [](char c) { return c != '-'; });
+        if (residues_count > 0) {  // an all-gap sequence keeps a weight of 0
+            seq_weights_no_gap[i] /= static_cast<double>(residues_count);
+        }
     }
-	normalize(seq_weights_with_gap);
-	normalize(seq_weights_no_gap);
+
+    normalize(seq_weights_with_gap);
+    normalize(seq_weights_no_gap);
     return {seq_weights_with_gap, seq_weights_no_gap};
 }
 

@@ -88,24 +88,35 @@ RootedTree::RootedTree(const UnrootedTree& unrooted, RootingPoint rp) {
     }
 }
 
-void RootedTree::calc_clustal_w(std::vector<Node*> raw_nodes) {
-    std::deque<Node*> nodes_to_recalc;
-    nodes_to_recalc.push_back(root);
-    while (!nodes_to_recalc.empty()) {
-        Node* node = nodes_to_recalc.front();
-        nodes_to_recalc.pop_front();
-        fill_nodes_w(node, nodes_to_recalc, raw_nodes);
+void RootedTree::refresh_keys(Node* node) {
+    if (node->children_ids.empty()) {
+        return;
+    }
+    node->keys.clear();
+    node->children_bl_sum = 0;
+    for (int child_id : node->children_ids) {
+        Node* child = all_nodes[child_id].get();
+        refresh_keys(child);
+        node->keys.insert(child->keys.begin(), child->keys.end());
+        node->children_bl_sum += child->children_bl_sum + child->branch_length;
+    }
+}
+
+void RootedTree::calc_clustal_w(Node* node, double parent_w) {
+    if (node->children_ids.empty()) {
+        seq_weight_dict[*node->keys.begin()] = parent_w + node->branch_length;
+        return;
+    }
+    double w = parent_w + node->branch_length / node->keys.size();
+    for (int child_id : node->children_ids) {
+        calc_clustal_w(all_nodes[child_id].get(), w);
     }
 }
 
 void RootedTree::calc_seq_w() {
-	std::vector<Node*> raw_nodes = get_raw_pointers_from_unique(all_nodes);
-    calc_clustal_w(raw_nodes);
-    for (const auto& node : all_nodes) {
-        if (node->children_ids.empty()) {
-            seq_weight_dict[*node->keys.begin()] = node->weight;
-        }
-    }
+    refresh_keys(root);
+    seq_weight_dict.clear();
+    calc_clustal_w(root, 0.0);
 }
 
 RootingPoint calc_mid_point(const UnrootedTree& unrooted) {
@@ -227,25 +238,6 @@ std::vector<RootingPoint> calc_min_differential_sum(const UnrootedTree& unrooted
     }
 
     return res;
-}
-
-void fill_nodes_w(Node* node, std::deque<Node*>& nodes_to_recalc, std::vector<Node*>& all_nodes) {
-    std::vector<double> w_list;
-    if (node->father_id != -1) {
-		Node* father = all_nodes[node->father_id];
-        w_list = father->w_from_root;
-    }
-    w_list.push_back(node->branch_length);
-    node->set_w_from_root(w_list);
-
-    if (!node->children_ids.empty()) {
-        nodes_to_recalc.push_back(all_nodes[node->children_ids[0]]);
-        if (node->children_ids.size() > 1) {
-            nodes_to_recalc.push_back(all_nodes[node->children_ids[1]]);
-        }
-    } else {
-        node->set_weight_from_root();
-    }
 }
 
 double longest_dist_from_virtual_root(
